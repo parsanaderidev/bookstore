@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Build output
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Local SQLite database (created and seeded on first run)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Environment files
+.env
+.env.*
+
+# Logs
+*.log
+logs/
+coverage/
+
+# Caches
+.cache/
+.eslintcache
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

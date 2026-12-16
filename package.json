@@ -1,0 +1,11 @@
+{
+  "name": "bookstore",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "bun run --filter '*' dev"
+  }
+}
