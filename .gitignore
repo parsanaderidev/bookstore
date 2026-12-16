@@ -16,6 +16,7 @@ build/
 # Environment files
 .env
 .env.*
+!.env.example
 
 # Logs
 *.log
@@ -24,6 +25,7 @@ coverage/
 
 # Caches
 .cache/
+.turbo/
 .eslintcache
 
 # OS and editors

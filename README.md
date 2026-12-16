@@ -12,31 +12,53 @@ No payment provider, no mocks in the inventory path — just a clean demo of a t
 - **Persistent cart** — quantities are capped at available stock and saved in `localStorage`, so a refresh keeps your cart.
 - **Transactional checkout** — one SQLite transaction validates stock, inserts the order and its line items, and decrements inventory. If any line fails, nothing is written.
 - **Receipt** — shows the order id and total, then the catalog refetches.
+- **Shared API contracts** — request and response types live in one workspace package so the API and web app cannot drift.
 - **Thoughtful UI** — responsive, keyboard accessible, Vercel-inspired paper-white design with Geist Sans and Geist Mono.
 
 ## Tech stack
 
-| Layer    | Tools                                                          |
-| -------- | -------------------------------------------------------------- |
-| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, TypeScript  |
-| Backend  | Bun, Express 5, TypeScript                                     |
-| Database | SQLite via `bun:sqlite` (WAL mode, foreign keys on)            |
-| Tooling  | Bun workspaces, ESLint, Turbopack                              |
+| Layer      | Tools                                                          |
+| ---------- | -------------------------------------------------------------- |
+| Frontend   | Next.js 16 (App Router), React 19, Tailwind CSS 4, TypeScript  |
+| Backend    | Bun, Express 5, TypeScript                                     |
+| Database   | SQLite via `bun:sqlite` (WAL mode, foreign keys on)            |
+| Shared     | `@bookstore/shared` — TypeScript types for the API contract    |
+| Tooling    | Bun workspaces, ESLint, Turbopack                              |
 
 ## Project structure
 
-```
+```text
 bookstore/
-├── package.json          # Bun workspace root
-├── backend/
-│   └── src/
-│       ├── db.ts         # Schema, pragmas, and seed data
-│       └── index.ts      # Express API
-└── frontend/
-    └── src/
-        ├── app/          # Layout, home page, design tokens
-        ├── components/   # Header, catalog, cart, checkout, covers
-        └── lib/          # API client, cart context, shared types
+├── apps/
+│   ├── api/                     # Express + SQLite API
+│   │   ├── data/                # Local SQLite database (git-ignored)
+│   │   ├── .env.example
+│   │   └── src/
+│   │       ├── db/              # Connection, schema, seed data
+│   │       ├── routes/          # books, orders, health routers
+│   │       ├── services/        # Order transaction logic
+│   │       ├── app.ts           # Express app assembly and middleware
+│   │       ├── config.ts        # Environment configuration
+│   │       ├── errors.ts        # HttpError
+│   │       ├── validation.ts    # Request validation
+│   │       └── index.ts         # Server entry point
+│   └── web/                     # Next.js storefront
+│       ├── .env.example
+│       ├── next.config.ts       # /api/* proxy and Turbopack config
+│       └── src/
+│           ├── app/             # App Router layout, page, design tokens
+│           ├── components/
+│           │   ├── layout/      # Header, footer
+│           │   ├── catalog/     # Shelf, book card, dialog, covers
+│           │   ├── cart/        # Cart sheet, cart line
+│           │   └── checkout/    # Checkout form, receipt
+│           ├── hooks/           # useFocusTrap
+│           └── lib/             # API client, cart context, shared types
+├── packages/
+│   └── shared/                  # @bookstore/shared — API contract types
+├── package.json                 # Bun workspace root and scripts
+├── LICENSE
+└── README.md
 ```
 
 ## Getting started
@@ -64,34 +86,40 @@ This starts the API on `http://localhost:4000` and the storefront on `http://loc
 ### Or run them separately
 
 ```bash
-# Terminal 1 — API
-cd backend
-bun run dev
-
-# Terminal 2 — storefront
-cd frontend
-bun run dev
+bun run dev:api   # API only
+bun run dev:web   # storefront only
 ```
 
-The database file (`backend/bookstore.sqlite`) is created automatically on first run and seeded with five books.
+The database file (`apps/api/data/bookstore.sqlite`) is created automatically on first run and seeded with five books.
 
 ## Configuration
 
-| Variable              | Default                 | Used by   | Purpose                                            |
-| --------------------- | ----------------------- | --------- | -------------------------------------------------- |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | Frontend  | Origin of the Express API. Leave unset for local development. |
+Both apps work out of the box. To customize them, copy the example files:
 
-The frontend proxies `/api/*` to the API origin via `next.config.ts`, so the browser only talks to the Next.js origin and CORS stays out of the way.
+```bash
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+```
+
+| Variable              | Default                 | Used by  | Purpose                                                       |
+| --------------------- | ----------------------- | -------- | ------------------------------------------------------------- |
+| `PORT`                | `4000`                  | API      | Port the Express server listens on.                           |
+| `CORS_ORIGIN`         | `http://localhost:3000` | API      | Origin allowed by CORS.                                       |
+| `DATABASE_PATH`       | `./data/bookstore.sqlite` | API    | SQLite file, resolved relative to `apps/api` unless absolute. |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | Web      | Origin of the Express API. Leave unset for local development. |
+
+The frontend proxies `/api/*` to the API origin via `apps/web/next.config.ts`, so the browser only talks to the Next.js origin and CORS stays out of the way.
 
 ## API
 
 Base URL: `http://localhost:4000`
 
-| Method | Endpoint         | Description                                  |
-| ------ | ---------------- | -------------------------------------------- |
-| `GET`  | `/api/books`     | List all books, ordered by id.               |
-| `GET`  | `/api/books/:id` | Fetch one book, or `404` if it doesn't exist. |
-| `POST` | `/api/orders`    | Place a simulated order and decrement stock. |
+| Method | Endpoint         | Description                                      |
+| ------ | ---------------- | ------------------------------------------------ |
+| `GET`  | `/api/health`    | Liveness check; verifies the database responds.  |
+| `GET`  | `/api/books`     | List all books, ordered by id.                   |
+| `GET`  | `/api/books/:id` | Fetch one book, or `404` if it doesn't exist.    |
+| `POST` | `/api/orders`    | Place a simulated order and decrement stock.     |
 
 ### `POST /api/orders`
 
@@ -113,7 +141,14 @@ Success — `201 Created`:
 }
 ```
 
-Errors return `400` with `{ "error": "..." }` for missing fields, unknown books, or insufficient stock.
+Errors return `{ "error": "..." }`:
+
+| Status | Meaning                                                              |
+| ------ | -------------------------------------------------------------------- |
+| `400`  | Missing or invalid fields, or malformed JSON.                        |
+| `404`  | Unknown book id, or unknown route.                                   |
+| `409`  | Not enough stock for a requested book.                               |
+| `500`  | Unexpected server error.                                             |
 
 ## Database schema
 
@@ -148,13 +183,15 @@ order_items (
 
 ## Scripts
 
-| Location   | Command         | What it does                                  |
-| ---------- | --------------- | --------------------------------------------- |
-| root       | `bun run dev`   | Run every workspace's `dev` script.           |
-| `backend`  | `bun run dev`   | Start the Express API with hot reload.        |
-| `frontend` | `bun run dev`   | Start the Next.js dev server.                 |
-| `frontend` | `bun run build` | Create a production build.                    |
-| `frontend` | `bun run lint`  | Lint the frontend.                            |
+| Command             | What it does                                       |
+| ------------------- | -------------------------------------------------- |
+| `bun run dev`       | Run the API and web app together.                  |
+| `bun run dev:api`   | Start the Express API with hot reload.             |
+| `bun run dev:web`   | Start the Next.js dev server.                      |
+| `bun run build`     | Create a production build of the web app.          |
+| `bun run lint`      | Lint the web app.                                  |
+| `bun run typecheck` | Type-check every workspace package.                |
+| `bun run check`     | Run typecheck, lint, and build in one go.          |
 
 ## Notes
 

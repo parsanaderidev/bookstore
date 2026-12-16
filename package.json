@@ -1,11 +1,18 @@
 {
   "name": "bookstore",
   "private": true,
+  "packageManager": "bun@1.4.2",
   "workspaces": [
-    "backend",
-    "frontend"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
-    "dev": "bun run --filter '*' dev"
+    "dev": "bun run --filter '*' dev",
+    "dev:api": "bun run --filter '@bookstore/api' dev",
+    "dev:web": "bun run --filter '@bookstore/web' dev",
+    "build": "bun run --filter '@bookstore/web' build",
+    "lint": "bun run --filter '@bookstore/web' lint",
+    "typecheck": "bun run --filter '*' typecheck",
+    "check": "bun run typecheck && bun run lint && bun run build"
   }
 }
